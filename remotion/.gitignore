@@ -1,0 +1,5 @@
+node_modules/
+public/audio/
+public/*.png
+props.json
+out/
