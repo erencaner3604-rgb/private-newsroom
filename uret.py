@@ -49,7 +49,10 @@ CHROMIUM = "/opt/pw-browsers/chromium"
 
 # --- Referans sahne kilidi (CLAUDE.md §0) ---
 REFERENCE_DIR = ASSETS / "reference"
-REFERENCE_IMAGE = REFERENCE_DIR / "can_ve_mert.webp"
+REFERENCE_IMAGE = REFERENCE_DIR / "can_ve_mert.webp"          # ana referans (değiştirilmez)
+# Yakın planlar ~4x büyütme istediği için render, referansın detay koruyan 2x büyütülmüş
+# kopyasından yapılır (Leonardo Aurora Upscaler Precise; tasarım birebir aynı). Yoksa orijinal kullanılır.
+REFERENCE_RENDER = REFERENCE_DIR / "can_ve_mert_2x.webp"
 SCENE_JSON = REFERENCE_DIR / "scene.json"
 WIDE_INTRO_MS = 3000
 SCENE_DEFAULTS = {
@@ -121,12 +124,15 @@ def ensure_reference():
         )
     from PIL import Image
 
-    with Image.open(REFERENCE_IMAGE) as im:
+    src = REFERENCE_RENDER if REFERENCE_RENDER.exists() else REFERENCE_IMAGE
+    with Image.open(src) as im:
         w, h = im.size
     cfg = json.loads(json.dumps(SCENE_DEFAULTS))
     if SCENE_JSON.exists():
         user = json.loads(SCENE_JSON.read_text(encoding="utf-8"))
         for k, v in user.items():
+            if k.startswith("_"):
+                continue
             if isinstance(v, dict) and isinstance(cfg.get(k), dict):
                 cfg[k].update(v)
             else:
@@ -134,7 +140,8 @@ def ensure_reference():
     else:
         log("UYARI: scene.json yok; karakter konumları varsayılan değerlerle (kalibre edilmemiş).")
     cfg.update({"image": "scene.webp", "width": w, "height": h})
-    log(f"Referans sahne: {REFERENCE_IMAGE.name} ({w}x{h})")
+    cfg["_source"] = str(src)
+    log(f"Referans sahne: {src.name} ({w}x{h})")
     return cfg
 
 
@@ -276,13 +283,13 @@ def broll_window(timeline, total_ms, line_idx):
 # ---------------------------------------------------------------------------
 # Render
 # ---------------------------------------------------------------------------
-def prepare_public():
+def prepare_public(scene):
     PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
     pub_audio = PUBLIC_DIR / "audio"
     if pub_audio.exists():
         shutil.rmtree(pub_audio)
     shutil.copytree(AUDIO_DIR, pub_audio)
-    for src, name in [(REFERENCE_IMAGE, "scene.webp"), (ASSETS / "temp_broll.png", "broll.png")]:
+    for src, name in [(Path(scene["_source"]), "scene.webp"), (ASSETS / "temp_broll.png", "broll.png")]:
         if src.exists():
             shutil.copy2(src, PUBLIC_DIR / name)
 
@@ -340,12 +347,12 @@ def main():
     has_broll = ensure_broll(script, args.reuse_broll)
     b_start, b_end = broll_window(timeline, total_ms, script["broll_line"])
 
-    prepare_public()
+    prepare_public(scene)
     props = {
         "fps": FPS,
         "totalMs": total_ms + 700,
         "lines": timeline,
-        "scene": {k: v for k, v in scene.items() if k != "names"},
+        "scene": {k: v for k, v in scene.items() if k not in ("names", "_source")},
         "playbackRate": args.speed,
         "wideIntroMs": WIDE_INTRO_MS,
         "broll": {"enabled": has_broll, "startMs": b_start, "endMs": b_end},

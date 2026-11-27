@@ -37,6 +37,11 @@ tüm kurallarla çelişirse bu bölüm geçerlidir.
   tipografiyle akar.
 - Kadraj kalibrasyonu (karakter konumları, altyazı yüksekliği) `assets/reference/scene.json` dosyasındadır;
   referans görsel değişmedikçe değiştirilmez.
+- Yakın planlar ~4x büyütme gerektirdiği için render `assets/reference/can_ve_mert_2x.webp` kopyasından yapılır
+  (Leonardo Aurora Upscaler Precise, tasarım birebir aynı; orijinalle ortalama piksel farkı 3.6/255).
+  Ana referans her zaman `can_ve_mert.webp`'dir.
+- Altyazı Instagram Reels arayüzünün kapladığı alt ~%20'lik alana konmaz: geniş açıda sehpadaki eşyaların
+  hemen üstünde, yakın planlarda sehpa gövdesi hizasında durur ve kamera geçişiyle birlikte kayar.
 
 ## 1. B-ROLL
 Her yeni video konusunda, senaryonun en vurucu anını temsil eden **yalnızca 1 adet** konsept görseli
@@ -45,9 +50,9 @@ ekranda gösterilir. Referans sahnenin üzerine kart olarak bindirilmez; tam ekr
 yumuşak geçişle girer ve çıkar.
 
 ## 2. SES VE KURGU
-Diyalogları ElevenLabs `eleven_multilingual_v2` ile üret (A ve B için ses kimlikleri ve ayarlar `ses.py`
-içinde sabit; A: stability 0.35 / similarity 0.75 / style 0.55, B: stability 0.45 / similarity 0.75 /
-style 0.40). Kredi/erişim sorunu olursa sistem durmadan tüm senaryoyu `edge-tts` ile yeniden seslendirir.
+Diyalogları ElevenLabs `eleven_multilingual_v2` ile üret (ses kimlikleri ve ayarlar `ses.py` içinde sabit;
+A = "Alp" sesi, stability 0.35 / similarity 0.75 / style 0.55; B = "Bahadır" sesi, stability 0.45 /
+similarity 0.75 / style 0.40). Her replik aynı algılanan ses seviyesine (-16 LUFS) eşitlenir. Kredi/erişim sorunu olursa sistem durmadan tüm senaryoyu `edge-tts` ile yeniden seslendirir.
 Her repliğin milisaniye süresini ölç, baş/son sessizliği kırp, Remotion'da `playbackRate` 1.06-1.10
 (varsayılan 1.08) ile çal, konuşmacı devrinde duyulan boşluk 0.15 sn olsun; 1080x1920 `.mp4` çıktısı al.
 

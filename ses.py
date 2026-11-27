@@ -27,9 +27,9 @@ from pathlib import Path
 ELEVEN_MODEL = "eleven_multilingual_v2"
 ELEVEN_API = "https://api.elevenlabs.io/v1"
 
-# Sesler: ElevenLabs kütüphanesinden test edilerek seçildi (README/CLAUDE.md'ye bkz.)
-#   A = Kaan (enerjik kurucu)  -> "Alp - Friendly, Casual, Clear"
-#   B = Elif (oturaklı yatırımcı) -> "Elif - Warm, Natural, Friendly"
+# Sesler: ElevenLabs kütüphanesinden test edilerek seçildi (CLAUDE.md'ye bkz.)
+#   A = soldaki gözlüklü girişimci (daha enerjik) -> "Alp - Friendly, Casual, Clear"
+#   B = sağdaki gözlüksüz girişimci (daha oturaklı) -> "Bahadır - Podcast Host"
 ELEVEN_VOICES = {
     "A": {
         "voice_id": "QKYtglm8EuIgEe3ZmvUj",
@@ -37,12 +37,17 @@ ELEVEN_VOICES = {
         "settings": {"stability": 0.35, "similarity_boost": 0.75, "style": 0.55, "use_speaker_boost": True},
     },
     "B": {
-        "voice_id": "4XsbOSxQHw4NUVaEeo2o",
-        "name": "Elif",
+        "voice_id": "0ihNFH9CLA2jdpJLovFF",
+        "name": "Bahadır",
         "settings": {"stability": 0.45, "similarity_boost": 0.75, "style": 0.40, "use_speaker_boost": True},
     },
 }
-EDGE_VOICES = {"A": "tr-TR-AhmetNeural", "B": "tr-TR-EmelNeural"}
+# edge-tts'de tek Türkçe erkek ses var; iki karakter ayırt edilsin diye B daha pes perdede
+EDGE_VOICES = {
+    "A": {"voice": "tr-TR-AhmetNeural", "pitch": "+0Hz"},
+    "B": {"voice": "tr-TR-AhmetNeural", "pitch": "-12Hz"},
+}
+LOUDNESS_LUFS = -16  # her replik aynı algılanan ses seviyesine çekilir
 
 HANDOFF_GAP_MS = 150     # konuşmacı değişirken boşluk (kompozisyon zamanı)
 SAME_SPEAKER_GAP_MS = 300
@@ -152,11 +157,16 @@ def map_display_text(text, words):
 
 
 def trim_audio(path, start_ms, end_ms):
-    """Baştaki/sondaki sessizliği örnek hassasiyetinde kes (yerinde)."""
+    """Baştaki/sondaki sessizliği örnek hassasiyetinde kes ve ses seviyesini eşitle (yerinde).
+
+    Farklı sesler farklı seviyede gelir (testte Bahadır, Alp'ten ~7 dB yüksekti);
+    loudnorm ile her replik aynı algılanan seviyeye çekilir.
+    """
     tmp = path.with_suffix(".trim.mp3")
     subprocess.run([
         "ffmpeg", "-v", "error", "-y", "-i", str(path),
-        "-af", f"atrim=start={start_ms / 1000:.3f}:end={end_ms / 1000:.3f},asetpts=N/SR/TB",
+        "-af", (f"atrim=start={start_ms / 1000:.3f}:end={end_ms / 1000:.3f},asetpts=N/SR/TB,"
+                f"loudnorm=I={LOUDNESS_LUFS}:TP=-1.5:LRA=11,aresample=44100"),
         "-c:a", "libmp3lame", "-b:a", "192k", str(tmp),
     ], check=True)
     tmp.replace(path)
@@ -248,7 +258,7 @@ def eleven_tts_line(text, speaker, out_path, prev_text=None, next_text=None):
 # ---------------------------------------------------------------------------
 # edge-tts (yedek)
 # ---------------------------------------------------------------------------
-async def _edge_stream(text, voice, out_path, rate):
+async def _edge_stream(text, voice, out_path, rate, pitch="+0Hz"):
     import edge_tts
     import edge_tts.communicate as _ec
 
@@ -257,7 +267,7 @@ async def _edge_stream(text, voice, out_path, rate):
     if ca and Path(ca).exists():
         _ec._SSL_CTX = ssl.create_default_context(cafile=ca)
     proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
-    comm = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary", proxy=proxy)
+    comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, boundary="WordBoundary", proxy=proxy)
     words = []
     with open(out_path, "wb") as f:
         async for chunk in comm.stream():
@@ -275,7 +285,8 @@ async def _edge_stream(text, voice, out_path, rate):
 def edge_tts_line(text, speaker, out_path, rate):
     for attempt in range(3):
         try:
-            words = asyncio.run(_edge_stream(text, EDGE_VOICES[speaker], out_path, rate))
+            v = EDGE_VOICES[speaker]
+            words = asyncio.run(_edge_stream(text, v["voice"], out_path, rate, v["pitch"]))
             if words:
                 return map_display_text(text, words)
             return estimate_word_timing(out_path, text)

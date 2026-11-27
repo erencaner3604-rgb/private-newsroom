@@ -1,0 +1,11 @@
+{
+  "_not": "Koordinatlar can_ve_mert.webp üzerinde ölçüldü (0-1 normalize). Referans görsel değişmedikçe değiştirme.",
+  "A": {"cx": 0.273, "cy": 0.561, "h": 0.236},
+  "B": {"cx": 0.775, "cy": 0.564, "h": 0.238},
+  "closeFill": 0.65,
+  "closeFocusY": 0.40,
+  "wideFocusY": 0.5,
+  "subtitleY": 0.555,
+  "subtitleYClose": 0.655,
+  "names": {"A": null, "B": null}
+}

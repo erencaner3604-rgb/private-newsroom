@@ -45,8 +45,10 @@ export type SceneConfig = {
   closeFocusY: number;
   /** Geniş açıda görselin dikey merkezi (0 = üst) */
   wideFocusY: number;
-  /** Altyazı bloğunun dikey merkezi, kadraj yüksekliğine oranla (sehpanın hemen üstü) */
+  /** Geniş açıda altyazı bloğunun dikey merkezi (kadraja oranla; sehpadaki eşyaların hemen üstü) */
   subtitleY: number;
+  /** Yakın planda altyazının dikey merkezi (sehpa gövdesi hizası; masadaki eşyaları örtmez) */
+  subtitleYClose?: number;
 };
 
 export type ReelsProps = {
@@ -140,6 +142,9 @@ const shotCam = (shot: Shot, sc: SceneConfig): Cam => {
   return { s, fx: c.cx, fy: c.cy, sx: W / 2, sy: sc.closeFocusY * H };
 };
 
+const shotSubY = (shot: Shot, sc: SceneConfig) =>
+  shot === "wide" ? sc.subtitleY : sc.subtitleYClose ?? sc.subtitleY;
+
 const lerpCam = (a: Cam, b: Cam, t: number): Cam => ({
   // Ölçek logaritmik aralıkta karışır: zoom hızı göze doğal gelir
   s: Math.exp(Math.log(a.s) + (Math.log(b.s) - Math.log(a.s)) * t),
@@ -161,10 +166,15 @@ const camToRect = (c: Cam, sc: SceneConfig) => {
   return { x, y, w, h };
 };
 
+/** Kamera, konuşmacı değişiminden biraz önce (devir sessizliğinde) hareket etmeye başlar */
+const CAMERA_LEAD_MS = 200;
+/** Geçiş süresi: kısa repliklerde bile kamera konuşmacıya zamanında varır */
+const CAMERA_MOVE_FRAMES = 15;
+
 const buildShots = (lines: Line[], wideIntroMs: number) => {
   const shots: { at: number; shot: Shot }[] = [{ at: 0, shot: "wide" }];
   lines.forEach((l) => {
-    const at = Math.max(l.startMs, wideIntroMs);
+    const at = Math.max(l.startMs - CAMERA_LEAD_MS, wideIntroMs);
     const last = shots[shots.length - 1];
     if (last.shot !== l.speaker) {
       if (last.at === at) last.shot = l.speaker;
@@ -269,8 +279,13 @@ export const Reels: React.FC<ReelsProps> = ({ lines, scene, broll, totalMs, play
   const from = shotCam(k > 0 ? shots[k - 1].shot : cur.shot, scene);
   const to = shotCam(cur.shot, scene);
   const shotFrame = (cur.at / 1000) * fps;
-  const p = k === 0 ? 1 : spring({ frame: frame - shotFrame, fps, config: { damping: 200, stiffness: 55, mass: 1 } });
+  const p =
+    k === 0
+      ? 1
+      : spring({ frame: frame - shotFrame, fps, config: { damping: 200 }, durationInFrames: CAMERA_MOVE_FRAMES });
   let cam = lerpCam(from, to, p);
+  const fromShot = k > 0 ? shots[k - 1].shot : cur.shot;
+  const subY = shotSubY(fromShot, scene) + (shotSubY(cur.shot, scene) - shotSubY(fromShot, scene)) * p;
 
   // Plan içinde çok yavaş itme: statik sahneye nefes verir
   const sinceShot = Math.max(0, ms - cur.at);
@@ -315,7 +330,8 @@ export const Reels: React.FC<ReelsProps> = ({ lines, scene, broll, totalMs, play
 
       {broll.enabled && <BRollCutaway startMs={broll.startMs} endMs={broll.endMs} ms={ms} />}
 
-      <Subtitles line={line} ms={ms} y={brollOn ? 0.78 : scene.subtitleY} />
+      {/* B-roll sırasında altyazı görselin odak noktasının (laptop ekranı) üstüne çıkar */}
+      <Subtitles line={line} ms={ms} y={brollOn ? 0.4 : subY} />
 
       {/* Ses */}
       {lines.map((l, i) =>
