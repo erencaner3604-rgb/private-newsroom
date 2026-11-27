@@ -1,17 +1,16 @@
 import React from "react";
 import { Composition } from "remotion";
-import { Reels, ReelsProps } from "./Reels";
+import { Reels, ReelsProps, defaultScene } from "./Reels";
 
 const defaultProps: ReelsProps = {
-  title: "Önizleme",
   fps: 30,
-  totalMs: 3000,
+  totalMs: 6000,
   lines: [
     {
       speaker: "A",
       text: "Merhaba dünya, bu bir önizleme.",
       audio: "",
-      startMs: 0,
+      startMs: 3200,
       durationMs: 2500,
       words: [
         { text: "Merhaba", start: 0, end: 500 },
@@ -22,9 +21,10 @@ const defaultProps: ReelsProps = {
       ],
     },
   ],
-  speakerNames: { A: "Kaan · Kurucu", B: "Elif · Yatırımcı" },
+  scene: defaultScene,
   broll: { enabled: false, startMs: 0, endMs: 0 },
   playbackRate: 1.08,
+  wideIntroMs: 3000,
 };
 
 export const RemotionRoot: React.FC = () => (
@@ -34,7 +34,7 @@ export const RemotionRoot: React.FC = () => (
     width={1080}
     height={1920}
     fps={30}
-    durationInFrames={90}
+    durationInFrames={180}
     defaultProps={defaultProps}
     calculateMetadata={({ props }) => ({
       fps: props.fps,

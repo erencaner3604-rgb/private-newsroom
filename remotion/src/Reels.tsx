@@ -22,20 +22,49 @@ export type Line = {
   durationMs: number;
   words: Word[];
 };
+
+/** Referans sahnede bir karakterin konumu (görsele göre 0-1 normalize). */
+export type CharacterBox = {
+  /** Karakterin yatay merkezi */
+  cx: number;
+  /** Karakterin dikey merkezi */
+  cy: number;
+  /** Karakterin (baştan koltuğa) yüksekliği, görsel yüksekliğine oranla */
+  h: number;
+};
+
+export type SceneConfig = {
+  image: string; // public/ altındaki dosya adı
+  width: number; // piksel
+  height: number; // piksel
+  A: CharacterBox; // sol, gözlüklü
+  B: CharacterBox; // sağ, gözlüksüz
+  /** Yakın planda karakterin kaplayacağı kadraj yüksekliği oranı (kural: 0.65) */
+  closeFill: number;
+  /** Yakın planda karakter merkezinin kadrajdaki dikey konumu (0 = üst) */
+  closeFocusY: number;
+  /** Geniş açıda görselin dikey merkezi (0 = üst) */
+  wideFocusY: number;
+  /** Altyazı bloğunun dikey merkezi, kadraj yüksekliğine oranla (sehpanın hemen üstü) */
+  subtitleY: number;
+};
+
 export type ReelsProps = {
-  title: string;
   fps: number;
   totalMs: number;
   lines: Line[];
-  speakerNames: Record<"A" | "B", string>;
+  scene: SceneConfig;
   broll: { enabled: boolean; startMs: number; endMs: number };
   /** Sesleri hafif hızlandırır (1.06-1.10): yapay zekâ seslerindeki yavaşlığı alır. */
   playbackRate: number;
+  /** İlk kaç ms geniş açıda kalınacak (kural: 3000) */
+  wideIntroMs: number;
 };
 
 const FONT = "ReelsFont";
-const ACCENT = "#FFD60A";
-const COLORS = { A: "#38BDF8", B: "#F472B6" } as const;
+const W = 1080;
+const H = 1920;
+const GOLDEN = "#FFC15E"; // gün batımı paletine uyan vurgu rengi
 
 // ---------------------------------------------------------------------------
 // Font: yerel woff2 dosyaları (ağ bağımlılığı yok)
@@ -44,8 +73,6 @@ const useLocalFont = () => {
   const [handle] = useState(() => delayRender("font"));
   useEffect(() => {
     const faces = [
-      ["montserrat-latin-900-normal.woff2", "900", "U+0000-00FF,U+2000-206F"],
-      ["montserrat-latin-ext-900-normal.woff2", "900", "U+0100-024F,U+1E00-1EFF"],
       ["montserrat-latin-800-normal.woff2", "800", "U+0000-00FF,U+2000-206F"],
       ["montserrat-latin-ext-800-normal.woff2", "800", "U+0100-024F,U+1E00-1EFF"],
     ].map(
@@ -71,24 +98,20 @@ const currentLineIndex = (lines: Line[], ms: number) => {
   return idx;
 };
 
-const isSpeakingNow = (line: Line, ms: number) =>
-  ms >= line.startMs && ms <= line.startMs + line.durationMs;
-
-/** Kelimeleri ekranda okunur parçalara böl (en fazla ~3-4 kelime / 20 karakter). */
+/** Kelimeleri okunur parçalara böl (en fazla 5 kelime / ~26 karakter, cümle sonunda kes). */
 const paginate = (words: Word[]) => {
   const pages: Word[][] = [];
   let cur: Word[] = [];
   let len = 0;
   words.forEach((w) => {
-    const endsSentence = /[.!?…]$/.test(w.text);
-    if (cur.length && (cur.length >= 4 || len + w.text.length > 20)) {
+    if (cur.length && (cur.length >= 5 || len + w.text.length > 26)) {
       pages.push(cur);
       cur = [];
       len = 0;
     }
     cur.push(w);
     len += w.text.length + 1;
-    if (endsSentence) {
+    if (/[.!?…]$/.test(w.text)) {
       pages.push(cur);
       cur = [];
       len = 0;
@@ -99,77 +122,69 @@ const paginate = (words: Word[]) => {
 };
 
 // ---------------------------------------------------------------------------
-// Karakter
+// Kamera
 // ---------------------------------------------------------------------------
-const Character: React.FC<{
-  side: "left" | "right";
-  src: string;
-  activeness: number; // 0 = dinliyor, 1 = konuşuyor
-  talking: boolean;
-  name: string;
-  color: string;
-}> = ({ side, src, activeness, talking, name, color }) => {
-  const frame = useCurrentFrame();
-  const scale = interpolate(activeness, [0, 1], [1, 1.06]);
-  const brightness = interpolate(activeness, [0, 1], [0.5, 1]);
-  // Konuşma hareketi: iki frekansın toplamı -> daha doğal yukarı-aşağı salınım
-  const bob = talking
-    ? Math.sin(frame * 0.55) * 7 + Math.sin(frame * 1.3 + 1) * 3
-    : Math.sin(frame * 0.08) * 2; // dinleyen için çok hafif nefes
-  const tilt = talking ? Math.sin(frame * 0.35) * 0.8 : 0;
+type Shot = "wide" | "A" | "B";
+/** Kamera durumu: görselin ölçeği + kadraj içinde hangi görsel noktası nereye gelecek */
+type Cam = { s: number; fx: number; fy: number; sx: number; sy: number };
 
-  return (
-    <div
-      style={{
-        position: "absolute",
-        bottom: -30,
-        [side]: side === "left" ? -60 : -10,
-        height: 1000,
-        width: 620,
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-        transform: `translateY(${bob}px) scale(${scale}) rotate(${tilt}deg)`,
-        transformOrigin: "bottom center",
-        filter: `brightness(${brightness}) saturate(${0.7 + 0.3 * activeness}) drop-shadow(0 20px 40px rgba(0,0,0,0.55))`,
-        zIndex: activeness > 0.5 ? 3 : 2,
-      }}
-    >
-      <Img src={staticFile(src)} style={{ height: "100%", objectFit: "contain" }} />
-      <div
-        style={{
-          position: "absolute",
-          bottom: 70,
-          [side]: side === "left" ? 120 : 70,
-          padding: "10px 26px",
-          borderRadius: 999,
-          background: color,
-          color: "#0B1020",
-          fontFamily: FONT,
-          fontWeight: 800,
-          fontSize: 30,
-          opacity: interpolate(activeness, [0, 1], [0.35, 1]),
-          boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
-        }}
-      >
-        {name}
-      </div>
-    </div>
-  );
+const shotCam = (shot: Shot, sc: SceneConfig): Cam => {
+  if (shot === "wide") {
+    // Tam kadraj: görselin tamamı görünür (contain)
+    const s = Math.min(W / sc.width, H / sc.height);
+    return { s, fx: 0.5, fy: 0.5, sx: W / 2, sy: sc.wideFocusY * H };
+  }
+  const c = sc[shot];
+  // Karakter yüksekliği kadrajın closeFill oranını kaplasın
+  const s = (sc.closeFill * H) / (c.h * sc.height);
+  return { s, fx: c.cx, fy: c.cy, sx: W / 2, sy: sc.closeFocusY * H };
+};
+
+const lerpCam = (a: Cam, b: Cam, t: number): Cam => ({
+  // Ölçek logaritmik aralıkta karışır: zoom hızı göze doğal gelir
+  s: Math.exp(Math.log(a.s) + (Math.log(b.s) - Math.log(a.s)) * t),
+  fx: a.fx + (b.fx - a.fx) * t,
+  fy: a.fy + (b.fy - a.fy) * t,
+  sx: a.sx + (b.sx - a.sx) * t,
+  sy: a.sy + (b.sy - a.sy) * t,
+});
+
+/** Kamerayı görselin sol-üst köşesinin kadrajdaki konumuna çevir; mümkünse boş kenar bırakma. */
+const camToRect = (c: Cam, sc: SceneConfig) => {
+  const w = sc.width * c.s;
+  const h = sc.height * c.s;
+  let x = c.sx - c.fx * w;
+  let y = c.sy - c.fy * h;
+  if (w >= W) x = Math.min(0, Math.max(W - w, x));
+  else x = (W - w) / 2;
+  if (h >= H) y = Math.min(0, Math.max(H - h, y));
+  return { x, y, w, h };
+};
+
+const buildShots = (lines: Line[], wideIntroMs: number) => {
+  const shots: { at: number; shot: Shot }[] = [{ at: 0, shot: "wide" }];
+  lines.forEach((l) => {
+    const at = Math.max(l.startMs, wideIntroMs);
+    const last = shots[shots.length - 1];
+    if (last.shot !== l.speaker) {
+      if (last.at === at) last.shot = l.speaker;
+      else shots.push({ at, shot: l.speaker });
+    }
+  });
+  return shots;
 };
 
 // ---------------------------------------------------------------------------
-// Altyazı (kelime kelime renklenen)
+// Altyazı (alt-orta, sade, kelime kelime renklenen)
 // ---------------------------------------------------------------------------
-const Subtitles: React.FC<{ line: Line; ms: number }> = ({ line, ms }) => {
+const Subtitles: React.FC<{ line: Line; ms: number; y: number }> = ({ line, ms, y }) => {
   const local = ms - line.startMs;
   if (local < 0 || local > line.durationMs + 150) return null;
   const pages = paginate(line.words);
   let pageIdx = pages.findIndex((p) => local < p[p.length - 1].end);
   if (pageIdx === -1) pageIdx = pages.length - 1;
   const page = pages[pageIdx];
-  const pageStart = page[0].start;
-  const pop = interpolate(local - pageStart, [0, 120], [0.85, 1], {
+  const appear = interpolate(local - page[0].start, [0, 140], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -178,45 +193,35 @@ const Subtitles: React.FC<{ line: Line; ms: number }> = ({ line, ms }) => {
     <div
       style={{
         position: "absolute",
-        top: 690,
-        left: 50,
-        right: 60,
+        left: 70,
+        right: 70,
+        top: y * H,
+        transform: `translateY(-50%) translateY(${(1 - appear) * 14}px)`,
+        opacity: appear,
         display: "flex",
         flexWrap: "wrap",
         justifyContent: "center",
-        alignItems: "center",
-        gap: "4px 30px",
-        transform: `scale(${pop})`,
+        gap: "2px 16px",
         zIndex: 10,
       }}
     >
       {page.map((w, i) => {
         const active = local >= w.start && local < w.end;
         const spoken = local >= w.end;
-        const wordPop = active
-          ? interpolate(local - w.start, [0, 90], [1.0, 1.06], {
-              extrapolateRight: "clamp",
-            })
-          : 1;
         return (
           <span
             key={i}
             style={{
               fontFamily: FONT,
-              fontWeight: 900,
-              fontSize: 92,
-              lineHeight: 1.12,
-              letterSpacing: -1,
-              color: active ? ACCENT : spoken ? "#FFFFFF" : "rgba(255,255,255,0.55)",
-              WebkitTextStroke: "14px #000",
-              paintOrder: "stroke fill",
-              textShadow: "0 10px 30px rgba(0,0,0,0.6)",
-              display: "inline-block",
-              transform: `scale(${wordPop})`,
-              transformOrigin: "center bottom",
+              fontWeight: 800,
+              fontSize: 68,
+              lineHeight: 1.18,
+              letterSpacing: -0.5,
+              color: active ? GOLDEN : spoken ? "#FFFFFF" : "rgba(255,255,255,0.72)",
+              textShadow: "0 2px 3px rgba(0,0,0,0.55), 0 6px 22px rgba(0,0,0,0.45)",
             }}
           >
-            {w.text.toLocaleUpperCase("tr-TR")}
+            {w.text}
           </span>
         );
       })}
@@ -225,48 +230,29 @@ const Subtitles: React.FC<{ line: Line; ms: number }> = ({ line, ms }) => {
 };
 
 // ---------------------------------------------------------------------------
-// B-roll kartı
+// B-roll: tam ekran ara plan (sahnenin üzerine kart bindirilmez)
 // ---------------------------------------------------------------------------
-const BRoll: React.FC<{ startMs: number; endMs: number; ms: number }> = ({ startMs, endMs, ms }) => {
-  const { fps } = useVideoConfig();
-  const frame = useCurrentFrame();
-  if (ms < startMs - 50 || ms > endMs + 400) return null;
-  const startFrame = (startMs / 1000) * fps;
-  const enter = spring({ frame: frame - startFrame, fps, config: { damping: 14, mass: 0.7 } });
-  const exit = interpolate(ms, [endMs, endMs + 350], [1, 0], {
+const BRollCutaway: React.FC<{ startMs: number; endMs: number; ms: number }> = ({ startMs, endMs, ms }) => {
+  if (ms < startMs || ms > endMs + 450) return null;
+  const opacity = interpolate(ms, [startMs, startMs + 450, endMs, endMs + 450], [0, 1, 1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const zoom = interpolate(ms, [startMs, endMs], [1.0, 1.06]);
+  const zoom = interpolate(ms, [startMs, endMs + 450], [1.0, 1.08]);
   return (
-    <div
-      style={{
-        position: "absolute",
-        top: 110,
-        left: 90,
-        right: 90,
-        height: 530,
-        borderRadius: 36,
-        overflow: "hidden",
-        border: "6px solid rgba(255,255,255,0.9)",
-        boxShadow: "0 30px 80px rgba(0,0,0,0.6)",
-        transform: `scale(${interpolate(enter, [0, 1], [0.7, 1])}) translateY(${(1 - enter) * -60}px)`,
-        opacity: Math.min(enter, exit),
-        zIndex: 8,
-      }}
-    >
+    <AbsoluteFill style={{ opacity, zIndex: 5 }}>
       <Img
         src={staticFile("broll.png")}
         style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})` }}
       />
-    </div>
+    </AbsoluteFill>
   );
 };
 
 // ---------------------------------------------------------------------------
 // Ana kompozisyon
 // ---------------------------------------------------------------------------
-export const Reels: React.FC<ReelsProps> = ({ title, lines, speakerNames, broll, totalMs, playbackRate }) => {
+export const Reels: React.FC<ReelsProps> = ({ lines, scene, broll, totalMs, playbackRate, wideIntroMs }) => {
   useLocalFont();
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -274,93 +260,62 @@ export const Reels: React.FC<ReelsProps> = ({ title, lines, speakerNames, broll,
 
   const idx = currentLineIndex(lines, ms);
   const line = lines[idx];
-  const prev = idx > 0 ? lines[idx - 1] : null;
-  const lineStartFrame = (line.startMs / 1000) * fps;
-  const sw =
-    prev && prev.speaker !== line.speaker
-      ? spring({ frame: frame - lineStartFrame, fps, config: { damping: 200 }, durationInFrames: 8 })
-      : 1;
-  const activeness = (s: "A" | "B") => (line.speaker === s ? sw : 1 - sw);
-  const talking = isSpeakingNow(line, ms);
 
-  const brollOn = broll.enabled && ms >= broll.startMs && ms <= broll.endMs + 350;
-  const bgZoom = interpolate(frame, [0, (totalMs / 1000) * fps], [1.05, 1.15]);
-  const titleOpacity = brollOn ? 0 : 1;
+  // --- Kamera: aktif plan + önceki plandan spring geçiş
+  const shots = buildShots(lines, wideIntroMs);
+  let k = 0;
+  for (let i = 0; i < shots.length; i++) if (shots[i].at <= ms) k = i;
+  const cur = shots[k];
+  const from = shotCam(k > 0 ? shots[k - 1].shot : cur.shot, scene);
+  const to = shotCam(cur.shot, scene);
+  const shotFrame = (cur.at / 1000) * fps;
+  const p = k === 0 ? 1 : spring({ frame: frame - shotFrame, fps, config: { damping: 200, stiffness: 55, mass: 1 } });
+  let cam = lerpCam(from, to, p);
+
+  // Plan içinde çok yavaş itme: statik sahneye nefes verir
+  const sinceShot = Math.max(0, ms - cur.at);
+  cam = { ...cam, s: cam.s * (1 + Math.min(sinceShot / 1000, 8) * 0.0025) };
+
+  // Head-bob: konuşan karakterin planındayken, kelime söylenirken daha belirgin mikro hareket
+  const talking = cur.shot === line.speaker && ms >= line.startMs && ms <= line.startMs + line.durationMs;
+  const local = ms - line.startMs;
+  const inWord = line.words.some((w) => local >= w.start && local < w.end);
+  const amp = talking ? (inWord ? 1 : 0.45) : 0;
+  const bobY = amp * (Math.sin(frame * 0.52) * 5 + Math.sin(frame * 1.27 + 0.7) * 2.2);
+  const bobX = amp * Math.sin(frame * 0.31 + 1.1) * 2.4;
+  const bobRot = amp * Math.sin(frame * 0.23) * 0.18;
+
+  const rect = camToRect(cam, scene);
+  const brollOn = broll.enabled && ms >= broll.startMs && ms <= broll.endMs + 450;
 
   return (
-    <AbsoluteFill style={{ backgroundColor: "#0B1020" }}>
-      {/* Arka plan stüdyo */}
-      <AbsoluteFill style={{ transform: `scale(${bgZoom})` }}>
+    <AbsoluteFill style={{ backgroundColor: "#1a120c" }}>
+      {/* Görsel kadrajı doldurmadığında (geniş açı) aynı sahnenin bulanık hâli kenarları doldurur */}
+      <AbsoluteFill>
         <Img
-          src={staticFile("studio.png")}
-          style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(2px) brightness(0.8)" }}
+          src={staticFile(scene.image)}
+          style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(38px) brightness(0.8)", transform: "scale(1.15)" }}
         />
       </AbsoluteFill>
-      <AbsoluteFill
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 25%, rgba(0,0,0,0) 60%, rgba(0,0,0,0.65) 100%)",
-        }}
-      />
 
-      {/* Üst başlık */}
+      {/* Referans sahne: değiştirilmez, yalnız kamera hareket eder */}
       <div
         style={{
           position: "absolute",
-          top: 140,
-          left: 70,
-          right: 70,
-          textAlign: "center",
-          fontFamily: FONT,
-          fontWeight: 900,
-          fontSize: 54,
-          lineHeight: 1.15,
-          color: "#fff",
-          padding: "26px 30px",
-          borderRadius: 28,
-          background: "rgba(11,16,32,0.72)",
-          border: `3px solid ${ACCENT}`,
-          opacity: titleOpacity,
-          zIndex: 5,
+          left: rect.x,
+          top: rect.y,
+          width: rect.w,
+          height: rect.h,
+          transform: `translate(${bobX}px, ${bobY}px) rotate(${bobRot}deg)`,
+          transformOrigin: `${W / 2 - rect.x}px ${H / 2 - rect.y}px`,
         }}
       >
-        {title}
+        <Img src={staticFile(scene.image)} style={{ width: "100%", height: "100%", display: "block" }} />
       </div>
 
-      {/* Karakterler */}
-      <Character
-        side="left"
-        src="char_a.png"
-        activeness={activeness("A")}
-        talking={talking && line.speaker === "A"}
-        name={speakerNames.A}
-        color={COLORS.A}
-      />
-      <Character
-        side="right"
-        src="char_b.png"
-        activeness={activeness("B")}
-        talking={talking && line.speaker === "B"}
-        name={speakerNames.B}
-        color={COLORS.B}
-      />
+      {broll.enabled && <BRollCutaway startMs={broll.startMs} endMs={broll.endMs} ms={ms} />}
 
-      {broll.enabled && <BRoll startMs={broll.startMs} endMs={broll.endMs} ms={ms} />}
-
-      <Subtitles line={line} ms={ms} />
-
-      {/* İlerleme çubuğu */}
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          height: 10,
-          width: `${Math.min(100, (ms / totalMs) * 100)}%`,
-          background: ACCENT,
-          zIndex: 20,
-        }}
-      />
+      <Subtitles line={line} ms={ms} y={brollOn ? 0.78 : scene.subtitleY} />
 
       {/* Ses */}
       {lines.map((l, i) =>
@@ -377,4 +332,16 @@ export const Reels: React.FC<ReelsProps> = ({ title, lines, speakerNames, broll,
       )}
     </AbsoluteFill>
   );
+};
+
+export const defaultScene: SceneConfig = {
+  image: "scene.webp",
+  width: 1920,
+  height: 1080,
+  A: { cx: 0.27, cy: 0.52, h: 0.62 },
+  B: { cx: 0.73, cy: 0.52, h: 0.62 },
+  closeFill: 0.65,
+  closeFocusY: 0.42,
+  wideFocusY: 0.42,
+  subtitleY: 0.72,
 };

@@ -1,11 +1,60 @@
 # CLAUDE.md
 
-## GÖRSEL ÜRETİM VE KURGU KURALI (LEONARDO AI + REMOTION)
+## 0. REFERANS GÖRSEL KİLİDİ (ZERO DRIFT) — EN ÜST ÖNCELİK
 
-1. **Karakter Kontrolü:** `assets/characters/` klasöründe karakter görselleri mevcutsa Leonardo AI'ı karakter üretmek için TEKRAR ÇAĞIRMA, mevcut görselleri kullan. Eğer klasör boşsa, Leonardo AI aracını çağırarak 3D stilize tarzda 2 farklı girişimci karakteri üret, arka planlarını Python `rembg` ile temizle ve klasöre kaydet.
-2. **Konuya Özel B-Roll:** Her yeni video konusunda, senaryonun en vurucu anını temsil eden **yalnızca 1 adet** konsept görselini Leonardo AI ile üret (`assets/temp_broll.png`) ve videonun orta bölümünde (15-25. saniyeler arası) ekranda göster.
-3. **Ses ve Kurgu:** Diyalogları ElevenLabs `eleven_multilingual_v2` ile üret (Kaan = "Alp" sesi, stability 0.35 / similarity 0.75 / style 0.55; Elif = "Elif" sesi, stability 0.45 / similarity 0.75 / style 0.40 — ayarlar `ses.py` içinde sabit). Kredi/erişim sorunu olursa sistem durmadan tüm senaryoyu `edge-tts` (tr-TR-AhmetNeural / tr-TR-EmelNeural) ile yeniden seslendirir. Her repliğin milisaniye süresini ölç, baş/son sessizliği kırp, Remotion'da `playbackRate` 1.06-1.10 (varsayılan 1.08) ile çal, konuşmacı devrinde boşluk 0.15 sn olsun; aktif konuşmacıya zoom-in yaparak 1080x1920 `.mp4` çıktısı al.
-4. **Senaryo Dili:** Kitabi/resmi Türkçe yasak; iki yakın girişimci arkadaşın günlük dili ("bak şimdi", "aslında olay şu", "aynen öyle", "ya düşünsene"). Nefes/tonlama için cümle içinde `...`, ` - ` ve vurgu için `!` stratejik kullanılır. Toplam senaryo 550-650 karakter.
+Projedeki tüm görsel stil, karakter tasarımı ve mekân atmosferi referans görsele **%100 sadık** kalır.
+Referans: `assets/reference/can_ve_mert.webp` (kaynak: kullanıcının `Studio\characters\can` klasörü).
+Yorum katmak, karakter kıyafetlerini veya mekânı değiştirmek **KESİNLİKLE YASAKTIR**. Bu bölüm aşağıdaki
+tüm kurallarla çelişirse bu bölüm geçerlidir.
+
+- **Karakter A (sol, gözlüklü):** 3D stilize animasyon tarzı, koyu saçlı, ince siyah çerçeveli gözlüklü,
+  siyah tişört üzerine siyah blazer ceket, siyah pantolon/ayakkabı giyen genç girişimci.
+- **Karakter B (sağ, gözlüksüz):** Aynı 3D animasyon tarzı, koyu saçlı, gözlüksüz, siyah tişört üzerine
+  siyah blazer ceket, siyah pantolon/ayakkabı giyen genç girişimci.
+- **Mekân ve ışık:** Taba rengi deri tekli koltuklar; ortada ahşap yuvarlak sehpa (üzerinde kupalar,
+  kitaplar ve laptop); arkada cam bölmeli modern startup ofisi; sol duvarda çerçeveli posterler; sağda LED
+  aydınlatmalı ahşap kitaplık; sol pencereden vuran sıcak gün batımı (golden hour) ışığı.
+
+### Görsel üretim
+- Referans görsel doğrudan kullanılabilecek netlikteyse Leonardo AI ile **sıfırdan karakter üretilmez**;
+  görsel ana sahne olarak kullanılır. Leonardo yalnızca karakterlerin mimik/el hareketi varyasyonları için,
+  `can_ve_mert.webp` doğrudan Image/Character Reference olarak verilerek çağrılabilir.
+- Eski ayrı karakter PNG'leri (`assets/characters/char_a.png`, `char_b.png`) ve `assets/backgrounds/studio.png`
+  referans görsel varken **kullanılmaz**.
+- Konuya özel tek B-roll görseli de birebir aynı 3D Pixar-vari render kalitesinde ve sıcak gün batımı ışık
+  paletinde üretilir (mümkünse referans görsel Image Reference olarak verilir). Gerçek fotoğraf veya farklı
+  çizim tarzı **kullanılmaz**.
+
+### Kamera ve kurgu (Remotion)
+- Arka plan sabittir; dinamizm yalnızca **kamera hareketiyle** verilir.
+- İlk 3 saniye: referans görselin tam kadrajı (iki karakterin karşılıklı oturduğu geniş açı).
+- Karakter A konuşurken: kamera yumuşak spring geçişle sol koltuktaki gözlüklü karaktere zoom-in yapar
+  (karakter kadrajın **%65**'ini kaplar) ve konuşma ritmine uygun hafif mikro hareket (head-bob) uygular.
+- Karakter B konuşurken: kamera sağ koltuktaki gözlüksüz karaktere kayıp yakınlaşır (aynı kurallar).
+- Sehpanın üzerindeki öğeleri ve sıcak ışık atmosferini bozacak **hiçbir grafik katmanı eklenmez**
+  (başlık kutusu, isim etiketi, ilerleme çubuğu, karartma yok).
+- Altyazılar ekranın **alt-orta** bölgesinde (sehpanın hemen üzerinde), okunaklı, temiz ve modern
+  tipografiyle akar.
+- Kadraj kalibrasyonu (karakter konumları, altyazı yüksekliği) `assets/reference/scene.json` dosyasındadır;
+  referans görsel değişmedikçe değiştirilmez.
+
+## 1. B-ROLL
+Her yeni video konusunda, senaryonun en vurucu anını temsil eden **yalnızca 1 adet** konsept görseli
+Leonardo AI ile üretilir (`assets/temp_broll.png`) ve videonun orta bölümünde (15-25. saniyeler arası)
+ekranda gösterilir. Referans sahnenin üzerine kart olarak bindirilmez; tam ekran ara plan (cutaway) olarak
+yumuşak geçişle girer ve çıkar.
+
+## 2. SES VE KURGU
+Diyalogları ElevenLabs `eleven_multilingual_v2` ile üret (A ve B için ses kimlikleri ve ayarlar `ses.py`
+içinde sabit; A: stability 0.35 / similarity 0.75 / style 0.55, B: stability 0.45 / similarity 0.75 /
+style 0.40). Kredi/erişim sorunu olursa sistem durmadan tüm senaryoyu `edge-tts` ile yeniden seslendirir.
+Her repliğin milisaniye süresini ölç, baş/son sessizliği kırp, Remotion'da `playbackRate` 1.06-1.10
+(varsayılan 1.08) ile çal, konuşmacı devrinde duyulan boşluk 0.15 sn olsun; 1080x1920 `.mp4` çıktısı al.
+
+## 3. SENARYO DİLİ
+Kitabi/resmi Türkçe yasak; iki yakın girişimci arkadaşın günlük dili ("bak şimdi", "aslında olay şu",
+"aynen öyle", "ya düşünsene"). Nefes/tonlama için cümle içinde `...`, ` - ` ve vurgu için `!` stratejik
+kullanılır. Toplam senaryo 550-650 karakter.
 
 ## Reels hattı — nasıl çalışır
 
@@ -16,9 +65,13 @@ python3 uret.py "Konu başlığı"                      # LLM ile diyalog (GROQ_
 python3 uret.py "Konu" --script hazir.json          # hazır senaryo ile
 ```
 
-- `uret.py`: sabit varlık kontrolü → `script.json` → `ses.py` (ElevenLabs → edge-tts yedeği, kelime zamanlı, sessizlik kırpılmış) → B-roll → Remotion render → `output/son_video.mp4`.
-- Seslendirme için `ELEVENLABS_API_KEY` gerekir; yoksa ya da kota/yetki hatasında otomatik edge-tts kullanılır. Dışarıda üretilmiş sesler için: `--audio-dir klasor/` (line_00.mp3, line_01.mp3 ...).
+- `uret.py`: referans sahne kontrolü → `script.json` → `ses.py` (ElevenLabs → edge-tts yedeği, kelime
+  zamanlı, sessizlik kırpılmış) → B-roll → Remotion render → `output/son_video.mp4`.
+- `assets/reference/can_ve_mert.webp` yoksa `uret.py` durur ve görselin eklenmesini ister (eski karakter
+  setine sessizce geri dönmez).
+- Seslendirme için `ELEVENLABS_API_KEY` gerekir; yoksa ya da kota/yetki hatasında otomatik edge-tts
+  kullanılır. Dışarıda üretilmiş sesler için: `--audio-dir klasor/` (line_00.mp3, line_01.mp3 ...).
 - Hız: `--speed 1.08` (Remotion playbackRate). Motor seçimi: `--tts auto|elevenlabs|edge`.
-- Leonardo REST çağrıları için `LEONARDO_API_KEY` gerekir; yoksa mevcut `assets/temp_broll.png` kullanılır ve uyarı basılır.
+- Leonardo REST çağrıları için `LEONARDO_API_KEY` gerekir; yoksa mevcut `assets/temp_broll.png`
+  kullanılır ve uyarı basılır.
 - Remotion şablonu: `remotion/src/Reels.tsx` (1080x1920, 30 fps; süre props'tan hesaplanır).
-- Sabit varlıklar git'te tutulur: `assets/characters/char_a.png`, `char_b.png`, `assets/backgrounds/studio.png`.

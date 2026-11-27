@@ -7,8 +7,8 @@ Kullanım:
     python3 uret.py "Konu başlığı" --script hazir_senaryo.json   # LLM'i atla
 
 Adımlar:
-  1. Sabit varlıklar (karakterler + stüdyo) yoksa Leonardo REST API ile üretilir,
-     karakterlerin arka planı rembg ile temizlenir. Varsa dokunulmaz.
+  1. Referans sahne (assets/reference/can_ve_mert.webp) kontrol edilir; yoksa üretim durur.
+     Karakterler ve mekân yalnızca bu görselden gelir (CLAUDE.md §0).
   2. Konu için 550-650 karakterlik, samimi podcast dilinde iki kişilik diyalog -> script.json
      (GROQ_API_KEY veya GEMINI_API_KEY ile; ya da --script ile hazır dosya).
   3. ElevenLabs (eleven_multilingual_v2) ile seslendirme + kelime zamanları;
@@ -37,8 +37,6 @@ import ses
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "assets"
-CHAR_DIR = ASSETS / "characters"
-BG_DIR = ASSETS / "backgrounds"
 AUDIO_DIR = ASSETS / "audio"
 OUTPUT_DIR = ROOT / "output"
 REMOTION_DIR = ROOT / "remotion"
@@ -47,28 +45,29 @@ PUBLIC_DIR = REMOTION_DIR / "public"
 FPS = 30
 PLAYBACK_RATE = 1.08          # Remotion'da ses hızlandırma (1.06-1.10 bandı)
 SCRIPT_CHARS = (550, 650)     # kredi tasarrufu için toplam senaryo uzunluğu
-SPEAKER_NAMES = {"A": "Kaan · Kurucu", "B": "Elif · Yatırımcı"}
 CHROMIUM = "/opt/pw-browsers/chromium"
 
-CHARACTER_PROMPTS = {
-    "char_a": (
-        "3D stylized Pixar-like character render, upper body from waist up, energetic young "
-        "Turkish male startup founder in his late 20s, messy dark hair, short beard, big confident "
-        "smile, casual navy hoodie over a white t-shirt, expressive hands gesturing, facing slightly "
-        "to the right, soft studio lighting, isolated on a plain solid light grey background, no text"
-    ),
-    "char_b": (
-        "3D stylized Pixar-like character render, upper body from waist up, analytical Turkish "
-        "female angel investor in her mid 30s, sleek brown hair, thin-framed glasses, calm skeptical "
-        "half-smile, tailored beige blazer over a black top, arms loosely crossed, facing slightly to "
-        "the left, soft studio lighting, isolated on a plain solid light grey background, no text"
-    ),
+# --- Referans sahne kilidi (CLAUDE.md §0) ---
+REFERENCE_DIR = ASSETS / "reference"
+REFERENCE_IMAGE = REFERENCE_DIR / "can_ve_mert.webp"
+SCENE_JSON = REFERENCE_DIR / "scene.json"
+WIDE_INTRO_MS = 3000
+SCENE_DEFAULTS = {
+    # Karakter konumları görsele göre 0-1 normalize; scene.json ile kalibre edilir
+    "A": {"cx": 0.27, "cy": 0.52, "h": 0.62},   # sol, gözlüklü
+    "B": {"cx": 0.73, "cy": 0.52, "h": 0.62},   # sağ, gözlüksüz
+    "closeFill": 0.65,     # yakın planda karakter kadrajın %65'i
+    "closeFocusY": 0.42,
+    "wideFocusY": 0.42,
+    "subtitleY": 0.72,     # alt-orta, sehpanın hemen üstü
+    "names": {"A": None, "B": None},
 }
-STUDIO_PROMPT = (
-    "3D stylized render of a modern startup podcast studio interior, vertical composition, warm "
-    "wooden acoustic wall panels, soft purple and teal neon accent lights, a small round table with "
-    "two microphones on boom arms, blurred bookshelf and plants, cinematic depth of field, empty "
-    "room with no people, no text, no logos"
+# B-roll'un referans sahneyle aynı render dilinde kalması için her prompta eklenir
+BROLL_STYLE_LOCK = (
+    ", rendered in the exact same 3D stylized Pixar-like animation style as the reference scene, "
+    "warm golden hour sunset lighting streaming from the left, warm amber and tan palette, "
+    "soft cinematic global illumination, vertical 9:16 composition, "
+    "not a photograph, not photorealistic, no other illustration style, no text, no logos"
 )
 
 
@@ -110,34 +109,33 @@ def leonardo_generate(prompt, width, height, out_path):
     raise TimeoutError(f"Leonardo üretimi zaman aşımına uğradı: {gen_id}")
 
 
-def remove_background(src, dst):
-    from PIL import Image
-    from rembg import remove
-
-    im = remove(Image.open(src).convert("RGB"))
-    im = im.crop(im.getbbox())
-    im.save(dst)
-
-
-def ensure_fixed_assets():
-    """Karakter ve stüdyo görselleri yoksa üret; varsa dokunma."""
-    for d in (CHAR_DIR, BG_DIR, AUDIO_DIR, OUTPUT_DIR):
+def ensure_reference():
+    """Referans sahne olmadan üretim yapılmaz; eski karakter setine sessizce dönülmez."""
+    for d in (AUDIO_DIR, OUTPUT_DIR, REFERENCE_DIR):
         d.mkdir(parents=True, exist_ok=True)
-    for name, prompt in CHARACTER_PROMPTS.items():
-        dst = CHAR_DIR / f"{name}.png"
-        if dst.exists():
-            log(f"{dst.name} mevcut, tekrar üretilmiyor.")
-            continue
-        raw = CHAR_DIR / f"{name}_raw.jpg"
-        leonardo_generate(prompt, 832, 1216, raw)
-        remove_background(raw, dst)
-        raw.unlink(missing_ok=True)
-        log(f"{dst.name} üretildi.")
-    studio = BG_DIR / "studio.png"
-    if studio.exists():
-        log("studio.png mevcut, tekrar üretilmiyor.")
+    if not REFERENCE_IMAGE.exists():
+        raise SystemExit(
+            f"HATA: Referans sahne bulunamadı: {REFERENCE_IMAGE.relative_to(ROOT)}\n"
+            "CLAUDE.md §0 gereği karakterler ve mekân yalnızca bu görselden alınır. "
+            "Görseli bu yola ekleyip tekrar çalıştırın."
+        )
+    from PIL import Image
+
+    with Image.open(REFERENCE_IMAGE) as im:
+        w, h = im.size
+    cfg = json.loads(json.dumps(SCENE_DEFAULTS))
+    if SCENE_JSON.exists():
+        user = json.loads(SCENE_JSON.read_text(encoding="utf-8"))
+        for k, v in user.items():
+            if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+                cfg[k].update(v)
+            else:
+                cfg[k] = v
     else:
-        leonardo_generate(STUDIO_PROMPT, 864, 1536, studio)
+        log("UYARI: scene.json yok; karakter konumları varsayılan değerlerle (kalibre edilmemiş).")
+    cfg.update({"image": "scene.webp", "width": w, "height": h})
+    log(f"Referans sahne: {REFERENCE_IMAGE.name} ({w}x{h})")
+    return cfg
 
 
 # ---------------------------------------------------------------------------
@@ -160,8 +158,9 @@ KESİN KURALLAR
    Her replikte en az bir tanesi olsun ama abartma.
 3. TOPLAM uzunluk (tüm "text" alanlarındaki karakterler, boşluk dahil) {min_chars}-{max_chars}
    karakter arasında olmalı. Bu bandın dışına çıkma.
-4. A = Kaan: enerjik, meraklı kurucu; soru sorar, itiraz eder, şaşırır.
-   B = Elif: oturaklı, deneyimli yatırımcı; net ve somut konuşur ama samimidir.
+4. İki karakter de genç girişimci ve yakın arkadaş ({names_rule}):
+   A (soldaki, gözlüklü): daha enerjik; soru sorar, itiraz eder, şaşırır.
+   B (sağdaki, gözlüksüz): daha oturaklı; net ve somut konuşur ama samimidir.
 5. 8-10 kısa replik. İlk replik güçlü bir kanca olsun; son replik kaydetmeye/paylaşmaya çağırsın.
    Emoji, sahne yönergesi, parantez içi açıklama yok.
 6. "broll_prompt": senaryonun EN VURUCU anını anlatan, İngilizce, 3D stilize, dikey, yazısız
@@ -180,8 +179,15 @@ def _extract_json(text):
     return json.loads(m.group(0))
 
 
-def generate_script(topic):
-    prompt = SCRIPT_PROMPT.format(topic=topic, min_chars=SCRIPT_CHARS[0], max_chars=SCRIPT_CHARS[1])
+def names_rule(names):
+    if names and names.get("A") and names.get("B"):
+        return f"A'nın adı {names['A']}, B'nin adı {names['B']}; gerekirse birbirlerine adlarıyla hitap etsinler"
+    return "isimleri belirlenmedi; birbirlerine isimle hitap ETMESİNLER"
+
+
+def generate_script(topic, names=None):
+    prompt = SCRIPT_PROMPT.format(topic=topic, min_chars=SCRIPT_CHARS[0], max_chars=SCRIPT_CHARS[1],
+                                  names_rule=names_rule(names))
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if groq_key:
@@ -222,11 +228,11 @@ def in_char_band(script):
     return SCRIPT_CHARS[0] <= n <= SCRIPT_CHARS[1], n
 
 
-def generate_script_in_band(topic, attempts=3):
+def generate_script_in_band(topic, names=None, attempts=3):
     """LLM bazen uzunluk kuralını kaçırır: band dışındaysa tekrar üret, en yakınını tut."""
     best, best_dist = None, None
     for i in range(attempts):
-        script = validate_script(generate_script(topic))
+        script = validate_script(generate_script(topic, names))
         ok, n = in_char_band(script)
         if ok:
             return script
@@ -252,7 +258,8 @@ def ensure_broll(script, reuse):
             return True
         log("UYARI: LEONARDO_API_KEY yok ve temp_broll.png bulunamadı; B-roll atlanıyor.")
         return False
-    leonardo_generate(script["broll_prompt"], 864, 1536, dst)
+    # Not: REST yolunda referans görsel Image Reference olarak verilmiyor; stil kilidi prompt ile sağlanır
+    leonardo_generate(script["broll_prompt"] + BROLL_STYLE_LOCK, 864, 1536, dst)
     log("B-roll üretildi: assets/temp_broll.png")
     return True
 
@@ -275,8 +282,7 @@ def prepare_public():
     if pub_audio.exists():
         shutil.rmtree(pub_audio)
     shutil.copytree(AUDIO_DIR, pub_audio)
-    for src, name in [(CHAR_DIR / "char_a.png", "char_a.png"), (CHAR_DIR / "char_b.png", "char_b.png"),
-                      (BG_DIR / "studio.png", "studio.png"), (ASSETS / "temp_broll.png", "broll.png")]:
+    for src, name in [(REFERENCE_IMAGE, "scene.webp"), (ASSETS / "temp_broll.png", "broll.png")]:
         if src.exists():
             shutil.copy2(src, PUBLIC_DIR / name)
 
@@ -308,13 +314,13 @@ def main():
     ap.add_argument("--reuse-broll", action="store_true", help="Mevcut temp_broll.png'yi kullan")
     args = ap.parse_args()
 
-    ensure_fixed_assets()
+    scene = ensure_reference()
 
     if args.script:
         script = json.loads(Path(args.script).read_text(encoding="utf-8"))
     else:
         log("Diyalog üretiliyor...")
-        script = generate_script_in_band(args.topic)
+        script = generate_script_in_band(args.topic, scene.get("names"))
     script = validate_script(script)
     ok, n_chars = in_char_band(script)
     if not ok:
@@ -336,12 +342,12 @@ def main():
 
     prepare_public()
     props = {
-        "title": script.get("title", args.topic),
         "fps": FPS,
         "totalMs": total_ms + 700,
         "lines": timeline,
+        "scene": {k: v for k, v in scene.items() if k != "names"},
         "playbackRate": args.speed,
-        "speakerNames": SPEAKER_NAMES,
+        "wideIntroMs": WIDE_INTRO_MS,
         "broll": {"enabled": has_broll, "startMs": b_start, "endMs": b_end},
     }
     out = render(props)
