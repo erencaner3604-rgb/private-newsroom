@@ -20,7 +20,6 @@ export type Line = {
   audio: string;
   startMs: number;
   durationMs: number;
-  trimStartMs?: number;
   words: Word[];
 };
 export type ReelsProps = {
@@ -30,6 +29,8 @@ export type ReelsProps = {
   lines: Line[];
   speakerNames: Record<"A" | "B", string>;
   broll: { enabled: boolean; startMs: number; endMs: number };
+  /** Sesleri hafif hızlandırır (1.06-1.10): yapay zekâ seslerindeki yavaşlığı alır. */
+  playbackRate: number;
 };
 
 const FONT = "ReelsFont";
@@ -265,7 +266,7 @@ const BRoll: React.FC<{ startMs: number; endMs: number; ms: number }> = ({ start
 // ---------------------------------------------------------------------------
 // Ana kompozisyon
 // ---------------------------------------------------------------------------
-export const Reels: React.FC<ReelsProps> = ({ title, lines, speakerNames, broll, totalMs }) => {
+export const Reels: React.FC<ReelsProps> = ({ title, lines, speakerNames, broll, totalMs, playbackRate }) => {
   useLocalFont();
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -367,10 +368,10 @@ export const Reels: React.FC<ReelsProps> = ({ title, lines, speakerNames, broll,
           <Sequence
             key={i}
             from={Math.round((l.startMs / 1000) * fps)}
-            durationInFrames={Math.ceil((l.durationMs / 1000) * fps)}
+            durationInFrames={Math.ceil((l.durationMs / 1000) * fps) + 2}
             layout="none"
           >
-            <Audio src={staticFile(l.audio)} startFrom={Math.round(((l.trimStartMs ?? 0) / 1000) * fps)} />
+            <Audio src={staticFile(l.audio)} playbackRate={playbackRate} />
           </Sequence>
         ) : null,
       )}

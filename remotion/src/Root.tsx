@@ -24,6 +24,7 @@ const defaultProps: ReelsProps = {
   ],
   speakerNames: { A: "Kaan · Kurucu", B: "Elif · Yatırımcı" },
   broll: { enabled: false, startMs: 0, endMs: 0 },
+  playbackRate: 1.08,
 };
 
 export const RemotionRoot: React.FC = () => (

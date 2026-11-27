@@ -9,9 +9,10 @@ Kullanım:
 Adımlar:
   1. Sabit varlıklar (karakterler + stüdyo) yoksa Leonardo REST API ile üretilir,
      karakterlerin arka planı rembg ile temizlenir. Varsa dokunulmaz.
-  2. Konu için ~45 sn'lik iki kişilik Türkçe diyalog -> script.json
+  2. Konu için 550-650 karakterlik, samimi podcast dilinde iki kişilik diyalog -> script.json
      (GROQ_API_KEY veya GEMINI_API_KEY ile; ya da --script ile hazır dosya).
-  3. edge-tts ile her replik ayrı sesle .mp3 + kelime zamanlamaları (ms).
+  3. ElevenLabs (eleven_multilingual_v2) ile seslendirme + kelime zamanları;
+     kredi/erişim sorunu olursa otomatik edge-tts yedeği (ses.py).
   4. Leonardo ile konuya özel 1 B-roll -> assets/temp_broll.png
   5. Remotion ile 1080x1920 render -> output/son_video.mp4
 
@@ -19,6 +20,7 @@ Ortam değişkenleri:
   LEONARDO_API_KEY   Leonardo REST API anahtarı (varlık + B-roll üretimi için)
   LEONARDO_MODEL_ID  REST model UUID'si (varsayılan: Lucid Origin)
   GROQ_API_KEY / GEMINI_API_KEY  Diyalog üretimi için LLM
+  ELEVENLABS_API_KEY Seslendirme (yoksa edge-tts kullanılır)
 """
 import argparse
 import asyncio
@@ -31,6 +33,8 @@ import sys
 import time
 from pathlib import Path
 
+import ses
+
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "assets"
 CHAR_DIR = ASSETS / "characters"
@@ -41,8 +45,8 @@ REMOTION_DIR = ROOT / "remotion"
 PUBLIC_DIR = REMOTION_DIR / "public"
 
 FPS = 30
-GAP_MS = 180  # replikler arası nefes payı
-VOICES = {"A": "tr-TR-AhmetNeural", "B": "tr-TR-EmelNeural"}
+PLAYBACK_RATE = 1.08          # Remotion'da ses hızlandırma (1.06-1.10 bandı)
+SCRIPT_CHARS = (550, 650)     # kredi tasarrufu için toplam senaryo uzunluğu
 SPEAKER_NAMES = {"A": "Kaan · Kurucu", "B": "Elif · Yatırımcı"}
 CHROMIUM = "/opt/pw-browsers/chromium"
 
@@ -141,15 +145,28 @@ def ensure_fixed_assets():
 # ---------------------------------------------------------------------------
 SCRIPT_PROMPT = """Sen viral Instagram Reels senaristisin. Konu: "{topic}"
 
-İki karakter arasında, sesli okunduğunda TOPLAM 45 saniye sürecek (yaklaşık 85-95 kelime; Türkçe TTS ~2.1 kelime/sn okur)
-akıcı, merak uyandırıcı, doğal konuşma Türkçesiyle bir diyalog yaz.
-- A = Kaan: enerjik, meraklı girişimci kurucu. Soruları sorar, itiraz eder.
-- B = Elif: analitik, deneyimli yatırımcı. Net, somut cevaplar verir.
-- İlk replik güçlü bir kanca (hook) olsun; son replik izleyiciyi kaydetmeye/paylaşmaya çağırsın.
-- 9-12 replik, her biri en fazla 2 kısa cümle. Emoji, sahne yönergesi, tırnak içi açıklama yok.
-- "broll_prompt": senaryonun EN VURUCU anını anlatan, İngilizce, 3D stilize, dikey, yazısız
-  tek bir sinematik konsept görsel promptu.
-- "broll_line": B-roll'un gösterileceği replik indeksi (0'dan başlar, diyalogun ortasına yakın).
+İki yakın girişimci arkadaşın bir podcast'te sohbet ettiği, samimi ve merak uyandırıcı bir diyalog yaz.
+
+KESİN KURALLAR
+1. Kitabi/resmi Türkçe YASAK. İki yakın girişimci arkadaşın günlük konuşma dilini kullan:
+   "bak şimdi", "aslında olay şu", "aynen öyle", "ya düşünsene", "valla", "e tabii", "hah işte" gibi
+   doğal geçişlerle birbirlerinin lafını alıp devam etsinler. "Değerli izleyiciler", "sonuç olarak",
+   "öncelikle belirtmek gerekir ki" gibi kalıplar yasak.
+2. Seslendirme motorunun doğru yerde nefes alması ve tonlamayı düşürmemesi için noktalamayı
+   stratejik kullan:
+   - Düşünme/duraksama için cümle içinde üç nokta: "bak şimdi... olay şu"
+   - Kısa geçiş/ara söz için boşluklu kısa tire: "ilk iki dakika - direkt demo"
+   - Vurgu ve şaşkınlık için ünlem: "En tehlikelisi bu!"
+   Her replikte en az bir tanesi olsun ama abartma.
+3. TOPLAM uzunluk (tüm "text" alanlarındaki karakterler, boşluk dahil) {min_chars}-{max_chars}
+   karakter arasında olmalı. Bu bandın dışına çıkma.
+4. A = Kaan: enerjik, meraklı kurucu; soru sorar, itiraz eder, şaşırır.
+   B = Elif: oturaklı, deneyimli yatırımcı; net ve somut konuşur ama samimidir.
+5. 8-10 kısa replik. İlk replik güçlü bir kanca olsun; son replik kaydetmeye/paylaşmaya çağırsın.
+   Emoji, sahne yönergesi, parantez içi açıklama yok.
+6. "broll_prompt": senaryonun EN VURUCU anını anlatan, İngilizce, 3D stilize, dikey, yazısız
+   tek bir sinematik konsept görsel promptu.
+7. "broll_line": B-roll'un gösterileceği replik indeksi (0'dan başlar, diyalogun ortasına yakın).
 
 SADECE şu JSON'u döndür:
 {{"title": "...", "broll_prompt": "...", "broll_line": 4,
@@ -164,7 +181,7 @@ def _extract_json(text):
 
 
 def generate_script(topic):
-    prompt = SCRIPT_PROMPT.format(topic=topic)
+    prompt = SCRIPT_PROMPT.format(topic=topic, min_chars=SCRIPT_CHARS[0], max_chars=SCRIPT_CHARS[1])
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if groq_key:
@@ -200,104 +217,25 @@ def validate_script(script):
     return script
 
 
-# ---------------------------------------------------------------------------
-# Ses (edge-tts)
-# ---------------------------------------------------------------------------
-def probe_ms(path):
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
-         "default=nw=1:nk=1", str(path)], capture_output=True, text=True, check=True,
-    ).stdout.strip()
-    return int(round(float(out) * 1000))
+def in_char_band(script):
+    n = ses.script_char_count(script)
+    return SCRIPT_CHARS[0] <= n <= SCRIPT_CHARS[1], n
 
 
-async def tts_line(text, voice, out_path, rate):
-    import ssl
-
-    import edge_tts
-    import edge_tts.communicate as _ec
-
-    # edge-tts kendi certifi bağlamını kullanır ve sistem proxy'sini okumaz.
-    # Kurumsal/sandbox proxy arkasında çalışabilmek için ikisini de ortamdan al.
-    ca = os.environ.get("SSL_CERT_FILE")
-    if ca and Path(ca).exists():
-        _ec._SSL_CTX = ssl.create_default_context(cafile=ca)
-    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
-
-    comm = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary", proxy=proxy)
-    words = []
-    with open(out_path, "wb") as f:
-        async for chunk in comm.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                # offset/duration 100 ns biriminde
-                words.append({
-                    "text": chunk["text"],
-                    "start": round(chunk["offset"] / 10_000),
-                    "end": round((chunk["offset"] + chunk["duration"]) / 10_000),
-                })
-    return words
-
-
-def fallback_word_timing(text, duration_ms):
-    """WordBoundary gelmezse süreyi harf sayısına göre dağıt."""
-    tokens = text.split()
-    total = sum(len(t) for t in tokens) or 1
-    t, out = 0.0, []
-    for tok in tokens:
-        d = duration_ms * len(tok) / total
-        out.append({"text": tok, "start": round(t), "end": round(t + d)})
-        t += d
-    return out
-
-
-def attach_punctuation(text, words):
-    """edge-tts noktalama döndürmez; altyazıda orijinal yazımı göstermek için eşle."""
-    tokens = text.split()
-    if len(tokens) != len(words):
-        return words
-    for w, tok in zip(words, tokens):
-        w["text"] = tok
-    return words
-
-
-def synthesize(script, rate):
-    for old in AUDIO_DIR.glob("line_*.mp3"):
-        old.unlink()
-    cursor = 0
-    timeline = []
-    for i, ln in enumerate(script["lines"]):
-        path = AUDIO_DIR / f"line_{i:02d}.mp3"
-        words = []
-        for attempt in range(3):
-            try:
-                words = asyncio.run(tts_line(ln["text"], VOICES[ln["speaker"]], path, rate))
-                break
-            except Exception as e:  # ağ hataları için tekrar dene
-                if attempt == 2:
-                    raise
-                log(f"TTS hatası ({e}); tekrar deneniyor...")
-                time.sleep(2 * (attempt + 1))
-        file_ms = probe_ms(path)
-        if words:
-            words = attach_punctuation(ln["text"], words)
-            # edge-tts mp3'lerinin başında/sonunda sessizlik var: ilk ve son kelimeye göre kırp
-            lead = max(0, words[0]["start"] - 60)
-            dur = min(file_ms, words[-1]["end"] + 220) - lead
-            for w in words:
-                w["start"] -= lead
-                w["end"] -= lead
-        else:
-            lead, dur = 0, file_ms
-            words = fallback_word_timing(ln["text"], dur)
-        timeline.append({
-            "speaker": ln["speaker"], "text": ln["text"], "audio": f"audio/{path.name}",
-            "startMs": cursor, "durationMs": dur, "trimStartMs": lead, "words": words,
-        })
-        log(f"Replik {i:02d} [{ln['speaker']}] {dur} ms (dosya {file_ms} ms)")
-        cursor += dur + GAP_MS
-    return timeline, cursor - GAP_MS
+def generate_script_in_band(topic, attempts=3):
+    """LLM bazen uzunluk kuralını kaçırır: band dışındaysa tekrar üret, en yakınını tut."""
+    best, best_dist = None, None
+    for i in range(attempts):
+        script = validate_script(generate_script(topic))
+        ok, n = in_char_band(script)
+        if ok:
+            return script
+        dist = min(abs(n - SCRIPT_CHARS[0]), abs(n - SCRIPT_CHARS[1]))
+        log(f"Senaryo {n} karakter (hedef {SCRIPT_CHARS[0]}-{SCRIPT_CHARS[1]}); tekrar deneniyor ({i + 1}/{attempts})")
+        if best is None or dist < best_dist:
+            best, best_dist = script, dist
+    log("UYARI: hedef karakter bandı tutturulamadı; en yakın senaryo kullanılıyor.")
+    return best
 
 
 # ---------------------------------------------------------------------------
@@ -361,7 +299,12 @@ def main():
     ap = argparse.ArgumentParser(description="Otonom 9:16 Reels üretim hattı")
     ap.add_argument("topic", help="Video konusu")
     ap.add_argument("--script", help="Hazır senaryo JSON'u (LLM adımını atlar)")
-    ap.add_argument("--rate", default="+8%", help="edge-tts konuşma hızı (ör. +6%%)")
+    ap.add_argument("--tts", choices=["auto", "elevenlabs", "edge"], default="auto",
+                    help="Seslendirme motoru (auto: ElevenLabs, sorun olursa edge-tts)")
+    ap.add_argument("--speed", type=float, default=PLAYBACK_RATE,
+                    help="Remotion playbackRate (önerilen 1.06-1.10)")
+    ap.add_argument("--edge-rate", default="+0%", help="edge-tts yedeğinin kendi hızı")
+    ap.add_argument("--audio-dir", help="Hazır line_XX.mp3 dosyaları (ör. ElevenLabs uygulamasından)")
     ap.add_argument("--reuse-broll", action="store_true", help="Mevcut temp_broll.png'yi kullan")
     args = ap.parse_args()
 
@@ -371,14 +314,22 @@ def main():
         script = json.loads(Path(args.script).read_text(encoding="utf-8"))
     else:
         log("Diyalog üretiliyor...")
-        script = generate_script(args.topic)
+        script = generate_script_in_band(args.topic)
     script = validate_script(script)
+    ok, n_chars = in_char_band(script)
+    if not ok:
+        log(f"UYARI: senaryo {n_chars} karakter; hedef {SCRIPT_CHARS[0]}-{SCRIPT_CHARS[1]}.")
     script["topic"] = args.topic
     (ROOT / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
-    log(f"script.json yazıldı ({len(script['lines'])} replik).")
+    log(f"script.json yazıldı ({len(script['lines'])} replik, {n_chars} karakter).")
 
-    timeline, total_ms = synthesize(script, args.rate)
-    log(f"Toplam ses süresi: {total_ms / 1000:.1f} sn")
+    if not 1.06 <= args.speed <= 1.10:
+        log(f"UYARI: --speed {args.speed} önerilen 1.06-1.10 bandının dışında.")
+    timeline, total_ms, provider = ses.synthesize(
+        script, AUDIO_DIR, speed=args.speed, provider=args.tts,
+        edge_rate=args.edge_rate, external_dir=args.audio_dir,
+    )
+    log(f"Seslendirme: {provider} | toplam süre: {total_ms / 1000:.1f} sn")
 
     has_broll = ensure_broll(script, args.reuse_broll)
     b_start, b_end = broll_window(timeline, total_ms, script["broll_line"])
@@ -389,6 +340,7 @@ def main():
         "fps": FPS,
         "totalMs": total_ms + 700,
         "lines": timeline,
+        "playbackRate": args.speed,
         "speakerNames": SPEAKER_NAMES,
         "broll": {"enabled": has_broll, "startMs": b_start, "endMs": b_end},
     }
