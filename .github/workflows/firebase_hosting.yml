@@ -1,0 +1,28 @@
+name: Deploy site to Firebase Hosting
+
+# Yalnızca index.html yayınlanır (firebase.json predeploy adımı _site/ klasörüne kopyalar);
+# scriptler, görseller ve diğer repo dosyaları siteye çıkmaz.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "firebase.json"
+      - ".firebaserc"
+      - ".github/workflows/firebase_hosting.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Deploy to sifirdanolcege.web.app
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_HOSTING_SA }}
+          projectId: news-c0d54
+          target: site
+          channelId: live
