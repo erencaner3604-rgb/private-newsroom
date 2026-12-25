@@ -21,8 +21,8 @@ GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 # Sitenin herkese açık adresi (Telegram linkleri bunu kullanır).
-# sifirdanolcege.eu.org yayına girdiğinde yalnızca bu satır (veya SITE_URL ortam değişkeni) değişir.
-SITE_URL = (os.environ.get("SITE_URL", "").strip() or "https://erencaner3604-rgb.github.io/private-newsroom/").rstrip("/") + "/"
+# Adres değişirse yalnızca bu satır (veya SITE_URL ortam değişkeni) değişir.
+SITE_URL = (os.environ.get("SITE_URL", "").strip() or "https://sifirdanolcege.github.io/").rstrip("/") + "/"
 
 if not FIREBASE_SA:
     raise ValueError("HATA: FIREBASE_SERVICE_ACCOUNT secret tanımlanmamış.")
