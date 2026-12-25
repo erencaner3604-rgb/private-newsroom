@@ -6,5 +6,8 @@
       "node -e \"const fs=require('fs');fs.rmSync('_site',{recursive:true,force:true});fs.mkdirSync('_site');fs.copyFileSync('index.html','_site/index.html')\""
     ],
     "cleanUrls": true
+  },
+  "firestore": {
+    "rules": "firestore.rules"
   }
 }
