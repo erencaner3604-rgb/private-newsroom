@@ -20,6 +20,9 @@ GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+# Sitenin herkese açık adresi (Telegram linkleri bunu kullanır).
+# sifirdanolcege.eu.org yayına girdiğinde yalnızca bu satır (veya SITE_URL ortam değişkeni) değişir.
+SITE_URL = (os.environ.get("SITE_URL", "").strip() or "https://erencaner3604-rgb.github.io/private-newsroom/").rstrip("/") + "/"
 
 if not FIREBASE_SA:
     raise ValueError("HATA: FIREBASE_SERVICE_ACCOUNT secret tanımlanmamış.")
@@ -118,8 +121,7 @@ def send_telegram_alert(score, cat, headline, doc_id):
         return
     emoji = "🚨" if score >= 96 else "⚡"
     
-    # Doğru kullanıcı adı (erencaner3604-rgb)
-    app_url = f"https://erencaner3604-rgb.github.io/private-newsroom/#{doc_id}"
+    app_url = f"{SITE_URL}#{doc_id}"
     
     msg = f"{emoji} *VIP İSTİHBARAT [ETKİ: {score}]*\n\n*Kategori:* {cat}\n*Başlık:* {headline}\n\n[Sistemde Oku & Analizi Gör]({app_url})"
     api_url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
