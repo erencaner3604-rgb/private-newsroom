@@ -22,7 +22,7 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 # Sitenin herkese açık adresi (Telegram linkleri bunu kullanır).
 # Adres değişirse yalnızca bu satır (veya SITE_URL ortam değişkeni) değişir.
-SITE_URL = (os.environ.get("SITE_URL", "").strip() or "https://sifirdanolcege.web.app/").rstrip("/") + "/"
+SITE_URL = (os.environ.get("SITE_URL", "").strip() or "https://erencaner3604-rgb.github.io/private-newsroom/").rstrip("/") + "/"
 
 if not FIREBASE_SA:
     raise ValueError("HATA: FIREBASE_SERVICE_ACCOUNT secret tanımlanmamış.")

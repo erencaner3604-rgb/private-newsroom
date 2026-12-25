@@ -3,5 +3,3 @@ output/
 assets/audio/
 assets/temp_broll.png
 script.json
-_site/
-.firebase/
