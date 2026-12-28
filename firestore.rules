@@ -1,0 +1,15 @@
+rules_version = '2';
+
+// Firebase konsolunda Firestore Database -> Rules sekmesine yapıştırılarak uygulanır.
+
+// Site (index.html) yalnızca "articles" koleksiyonunu okur.
+// Yazma/silme işlerini scraper.py ve clean_db.py, Admin SDK ile yapar; Admin SDK bu kuralları atlar.
+// Bu yüzden tarayıcıdan hiçbir yazmaya izin verilmez.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /articles/{articleId} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

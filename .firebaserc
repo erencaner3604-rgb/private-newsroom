@@ -1,0 +1,12 @@
+{
+  "projects": {
+    "default": "sifirdanolcege-77e78"
+  },
+  "targets": {
+    "sifirdanolcege-77e78": {
+      "hosting": {
+        "site": ["sifirdan-olcege"]
+      }
+    }
+  }
+}
