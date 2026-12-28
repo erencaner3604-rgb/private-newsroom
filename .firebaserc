@@ -1,0 +1,12 @@
+{
+  "projects": {
+    "default": "news-c0d54"
+  },
+  "targets": {
+    "news-c0d54": {
+      "hosting": {
+        "site": ["sifirdanolcege"]
+      }
+    }
+  }
+}
