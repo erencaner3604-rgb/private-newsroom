@@ -1,6 +1,6 @@
 name: Deploy site to Firebase Hosting
 
-# Yalnızca index.html yayınlanır (firebase.json predeploy adımı _site/ klasörüne kopyalar);
+# Yalnızca index.html yayınlanır (firebase.json predeploy adımı scripts/build_site.js ile _site/ klasörüne kopyalar);
 # scriptler, görseller ve diğer repo dosyaları siteye çıkmaz.
 on:
   push:
@@ -8,6 +8,7 @@ on:
     paths:
       - "index.html"
       - "firebase.json"
+      - "scripts/build_site.js"
       - ".firebaserc"
       - ".github/workflows/firebase_hosting.yml"
   workflow_dispatch:
