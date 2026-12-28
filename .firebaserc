@@ -1,11 +1,11 @@
 {
   "projects": {
-    "default": "news-c0d54"
+    "default": "sifirdanolcege-77e78"
   },
   "targets": {
-    "news-c0d54": {
+    "sifirdanolcege-77e78": {
       "hosting": {
-        "site": ["sifirdanolcege"]
+        "site": ["sifirdan-olcege"]
       }
     }
   }

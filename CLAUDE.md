@@ -82,7 +82,8 @@ python3 uret.py "Konu" --script hazir.json          # hazır senaryo ile
 - Remotion şablonu: `remotion/src/Reels.tsx` (1080x1920, 30 fps; süre props'tan hesaplanır).
 
 ## Site yayını (Firebase Hosting)
-- Site `https://sifirdanolcege.web.app` adresinde, Firebase projesi `news-c0d54` içindeki `sifirdanolcege` sitesinden yayınlanır.
+- Site `https://sifirdan-olcege.web.app` adresinde, Firebase projesi `sifirdanolcege-77e78` içindeki `sifirdan-olcege` sitesinden yayınlanır.
+- Haber veritabanı (Firestore) ayrı projededir: `news-c0d54`. `firestore.rules` o projeye aittir; kuralları yüklerken `--project news-c0d54` verilmelidir.
 - `main`'e `index.html` (veya hosting ayarları) push edilince `.github/workflows/firebase_hosting.yml` otomatik yayınlar;
   `FIREBASE_HOSTING_SA` secret'ı gerekir (Firebase Hosting Admin + API Keys Viewer rollü servis hesabı).
 - Yalnızca `index.html` yayınlanır (`firebase.json` predeploy adımı `_site/`'a kopyalar). Siteye yeni bir dosya
