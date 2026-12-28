@@ -86,6 +86,6 @@ python3 uret.py "Konu" --script hazir.json          # hazır senaryo ile
 - Haber veritabanı (Firestore) ayrı projededir: `news-c0d54`. `firestore.rules` o projeye aittir; kuralları yüklerken `--project news-c0d54` verilmelidir.
 - `main`'e `index.html` (veya hosting ayarları) push edilince `.github/workflows/firebase_hosting.yml` otomatik yayınlar;
   `FIREBASE_HOSTING_SA` secret'ı gerekir (Firebase Hosting Admin + API Keys Viewer rollü servis hesabı).
-- Yalnızca `index.html` yayınlanır (`firebase.json` predeploy adımı `_site/`'a kopyalar). Siteye yeni bir dosya
+- Yalnızca `index.html` yayınlanır (iş akışındaki "Prepare _site" adımı `_site/`'a kopyalar). Siteye yeni bir dosya
   eklenecekse bu adıma eklenmelidir; repo kökü olduğu gibi yayınlanmaz.
 - Telegram linkleri `scraper.py` içindeki `SITE_URL` ayarından gelir.
